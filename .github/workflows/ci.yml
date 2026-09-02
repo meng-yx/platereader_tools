@@ -138,7 +138,12 @@ jobs:
 
       - name: The plate-map format works in that environment
         # environment.yml is deliberately the *editor's* environment and carries
-        # no pandas or matplotlib, so only the Dash-free core is exercised here
+        # no pandas or matplotlib, so only the Dash-free core is exercised here.
+        # The documented conda route never pip-installs the package - app.py puts
+        # src/ on the path itself - so this step has to do the same, or it tests
+        # an install the README does not ask anyone to do.
+        env:
+          PYTHONPATH: src
         run: |
           python -c "
           from plate_map_editor import read_xlsx, write_xlsx, to_long
