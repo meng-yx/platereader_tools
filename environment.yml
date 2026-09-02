@@ -1,0 +1,19 @@
+# Pinned environment for the plate map editor.
+#
+#   conda env create -f environment.yml
+#   conda activate plate-map-editor
+#   python app.py
+#
+# dash-handsontable is not on conda-forge, so it comes from pip; conda-forge's
+# dash also lags the PyPI release, so both are pinned there for one consistent
+# set of versions.
+name: plate-map-editor
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13.9
+  - openpyxl=3.1.5
+  - pip=25.2
+  - pip:
+      - dash==4.4.1
+      - dash-handsontable==0.1.2

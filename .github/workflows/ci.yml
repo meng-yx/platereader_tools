@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests · py${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # the floor is pyproject's requires-python; the ceiling is what
+        # environment.yml pins, so both ends of the supported range are covered
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the package and its test stack
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev]'
+
+      - name: Show what was installed
+        run: pip list
+
+      - name: Run the tests
+        run: pytest -v --durations=10
+
+  install:
+    name: install from a built wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build the wheel and the sdist
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+
+      - name: Install the wheel into a clean environment
+        run: |
+          python -m venv /tmp/fresh
+          /tmp/fresh/bin/pip install dist/*.whl
+
+      - name: The editor imports from the bare wheel
+        # run from a directory with no src/ in it, so this cannot accidentally
+        # be testing the checkout instead of the installed package
+        working-directory: /tmp
+        run: |
+          /tmp/fresh/bin/python -c "
+          import plate_map_editor, sys
+          print('plate_map_editor', plate_map_editor.__version__)
+          assert 'dash' not in sys.modules, 'importing the package pulled in Dash'
+          "
+
+      - name: Without the analysis extra, tecan_spark says which extra it needs
+        # pandas is deliberately not a dependency of the editor, so the base
+        # install cannot import tecan_spark - it must fail *legibly*
+        working-directory: /tmp
+        run: |
+          /tmp/fresh/bin/python - <<'PY'
+          try:
+              import tecan_spark
+          except ModuleNotFoundError as exc:
+              assert "plate-map-editor[analysis]" in str(exc), exc
+              print("clear error:", exc)
+          else:
+              print("tecan_spark imported - pandas must already be present")
+          PY
+
+      - name: With the analysis extra, tecan_spark imports and plots
+        working-directory: /tmp
+        run: |
+          /tmp/fresh/bin/pip install "${GITHUB_WORKSPACE}[analysis]"
+          /tmp/fresh/bin/python -c "
+          import tecan_spark
+          from tecan_spark.plots import condition_palette
+          print('tecan_spark', tecan_spark.__version__)
+          assert condition_palette({'A': 'Cpd8'})['A + Cpd8']
+          "
+
+      - name: The console script answers
+        working-directory: /tmp
+        run: /tmp/fresh/bin/plate-map-editor --help
+
+      - name: The installed editor serves its page
+        working-directory: /tmp
+        run: |
+          /tmp/fresh/bin/plate-map-editor --port 8051 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8051/ -o page.html && break
+            sleep 1
+          done
+          test -s page.html || { echo "the editor never answered"; exit 1; }
+          grep -q "Plate map editor" page.html
+          grep -q "pm-h0-t10" page.html      # the generated palette CSS reached the page
+          echo "served $(wc -c < page.html) bytes"
+
+  conda:
+    name: conda env from environment.yml
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}          # -l so the activated env is on PATH
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: environment.yml
+          activate-environment: plate-map-editor
+          auto-activate-base: false
+
+      - name: The documented install runs the launcher
+        run: |
+          conda list
+          python app.py --help
+
+      - name: The plate-map format works in that environment
+        # environment.yml is deliberately the *editor's* environment and carries
+        # no pandas or matplotlib, so only the Dash-free core is exercised here
+        run: |
+          python -c "
+          from plate_map_editor import read_xlsx, write_xlsx, to_long
+          state = read_xlsx('examples/plate_map_example.xlsx')
+          write_xlsx(state, '/tmp/roundtrip.xlsx')
+          assert to_long(read_xlsx('/tmp/roundtrip.xlsx')) == to_long(state)
+          print('plate map round-trip ok')
+          "
