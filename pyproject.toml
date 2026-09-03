@@ -31,6 +31,7 @@ dependencies = [
 analysis = [
     "pandas>=2.0",
     "matplotlib>=3.7",
+    "scipy>=1.10",          # tecan_spark.fits: curve_fit for dose-responses
 ]
 # what CI installs: the analysis stack plus the test runner
 dev = [

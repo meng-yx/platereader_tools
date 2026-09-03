@@ -30,6 +30,7 @@ never pays for it.
 | `platemap.py` | the bridge to `plate_map_editor`: a per-well plate-map table, and the join |
 | `ratios.py` | the two normalisations — drug over matched control, after over before |
 | `plots.py` | bars for levels, lines for responses, and the colour system |
+| `fits.py` | Hill fits of a dose–response, and what the midpoint is worth |
 
 `reader.py` imports neither `plate_map_editor` nor matplotlib, so it is usable on
 its own against any Spark export.
@@ -104,6 +105,29 @@ and substrate landed there. Both normalisations are ratios of a well to a
   read was taken on both sides of adding the drug. Cancels loading outright, at
   the cost of needing two reads.
 - `summarise(frame, by=, value=)` — mean / sd / n / sem over each combination.
+
+## fits.py
+
+`fit_hill(x, y)` fits the four-parameter logistic and returns EC₅₀ with a
+confidence interval. **The midpoint is an EC₅₀, not a K_d** — equality needs
+compound in large excess over its targets, 1:1 binding, equilibrium, and signal
+proportional to complex, none of which a lysate assay controls; and a glue forms
+a ternary complex governed by two dissociation constants plus cooperativity,
+which one titration cannot separate.
+
+Three things the result carries so a fit cannot oversell itself:
+
+- `bounded` is True when the midpoint sits at or below the lowest dose, i.e. the
+  titration bounds the potency instead of measuring it, with `note` saying so.
+- `drop_above=` excludes doses past a peak — a hook effect is not something a
+  logistic can represent — and `excluded` reports how many went.
+- `fix_bottom=` / `fix_top=` pin a plateau the data never reaches. For a
+  signal/background curve `fix_bottom=1.0` is a fact about the quantity (a well
+  over its own controls is 1 at zero dose), not an assumption, and it is what
+  keeps a saturated titration from producing a runaway fit.
+
+`fit_table({name: fit})` lines several up; `plot_fit(ax, fit, points)` draws the
+curve, the wells and the midpoint. Needs scipy, from the `analysis` extra.
 
 ## plots.py
 

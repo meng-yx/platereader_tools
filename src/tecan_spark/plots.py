@@ -493,11 +493,17 @@ def heatmap(
     fmt: str = ".2g",
     annotate: bool = True,
     log: bool = False,
+    vmin: Optional[float] = None,
+    vmax: Optional[float] = None,
 ) -> plt.Axes:
     """A pivoted table (index = y, columns = x) drawn as a grid.
 
     For a factorial block - two concentrations crossed - the grid shows the
     interaction that two line plots have to be read against each other to see.
+
+    Pass the same ``vmin``/``vmax`` to two heatmaps that are meant to be compared.
+    Left to themselves they each stretch over their own range, which paints a
+    flat panel in the same strong colours as a responding one.
     """
     values = table.to_numpy(dtype=float)
     norm = None
@@ -506,8 +512,9 @@ def heatmap(
 
         positive = values[np.isfinite(values) & (values > 0)]
         if positive.size:
-            norm = LogNorm(vmin=positive.min(), vmax=positive.max())
-    image = ax.imshow(values, cmap=cmap, aspect="auto", norm=norm)
+            norm = LogNorm(vmin=vmin or positive.min(), vmax=vmax or positive.max())
+    image = ax.imshow(values, cmap=cmap, aspect="auto", norm=norm,
+                      **({} if norm is not None else {"vmin": vmin, "vmax": vmax}))
     ax.set_xticks(range(table.shape[1]))
     ax.set_xticklabels([_fmt(c) for c in table.columns])
     ax.set_yticks(range(table.shape[0]))

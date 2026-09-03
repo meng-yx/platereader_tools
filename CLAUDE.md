@@ -213,6 +213,15 @@ bearing:
 that onto a read frame on `well`. Both packages produce well ids the same way
 (`plate_map_editor.well_id`), which is what makes the join work.
 
+`fits.py` fits dose–responses. What it returns is an **EC₅₀, not a K_d**, and the
+docstrings say so at length because the difference is easy to elide in a report:
+the assay controls neither protein concentration nor equilibrium, and a glue's
+ternary complex has two dissociation constants that one titration cannot
+separate. `HillFit.bounded` flags a midpoint at or below the lowest dose — the
+Cpd8 titration is one — so a fit cannot quietly claim precision it does not have.
+`fix_bottom=1.0` is legitimate for a signal/background curve because the ratio is
+1 at zero dose by construction.
+
 ### Colour is semantic, not decorative
 
 `plots.py` encodes the biology: **hue = one bait+neosubstrate pair, lightness =
