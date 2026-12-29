@@ -462,6 +462,8 @@ def cell_matches(shown: Any, ours: Any, view: str) -> bool:
         return to_text(shown) == ours
     if isinstance(ours, str):                    # a formula: compare the text
         return to_text(shown) == ours
+    if as_formula(shown) is not None:            # a formula we no longer hold: it
+        return False                             # reads as None, but is not blank
     return to_number(shown) == ours
 
 
