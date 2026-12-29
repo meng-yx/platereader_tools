@@ -132,7 +132,7 @@ group no longer knows. It returns the number of wells given up. In the UI,
 button's `disabled`/`style`, so the two cannot disagree — do not add a second
 writer to any of them.
 
-Two non-obvious invariants in that loop:
+Non-obvious invariants in that loop:
 
 - **Never push `data` back into Handsontable after an ordinary edit.** That
   counts as `loadData` and wipes its undo stack. `same_grid()` compares what the
@@ -141,6 +141,11 @@ Two non-obvious invariants in that loop:
 - A grid push can arrive **before HyperFormula has recalculated**, so the value
   slot still holds the formula text. `mutate` treats that as "not computed yet",
   keeps the old number, and waits for the `afterFormulasValuesUpdate` hook.
+- When the server replaces `data` (Fill, Clear, view or group switch), that hook
+  fires *during* the swap and sees only formula text. `after_update_data_js`
+  sends the settled numbers a second time (`recalc: true`) — without it, wells
+  downstream of a Fill are **saved with stale concentrations** — and clears the
+  undo stack, since undoing across the swap breaks HyperFormula.
 - Pressing <kbd>Delete</kbd> clears `conc`/`formula` but **keeps** `comp`.
   Handsontable's undo only knows the numbers; wiping the assignment would make
   Ctrl+Z hand the wells to whichever component happens to be active.

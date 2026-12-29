@@ -79,7 +79,8 @@ Three views of the plate, toggled above the grid:
 
 The grid behaves like a spreadsheet: click and type to overwrite, drag the fill
 handle, select a range, copy/paste to and from Excel, <kbd>Delete</kbd> to blank,
-<kbd>Ctrl/Cmd+Z</kbd> to undo a cell edit.
+<kbd>Ctrl/Cmd+Z</kbd> to undo a cell edit. Undo covers typing, not the buttons:
+**Fill**, **Clear wells** and switching view or group start a fresh undo history.
 
 **Concentration cells take Excel formulas, written in plate wells.** `=A11/2` is
 half of the well in **row A, column 11** — the well the plate calls A11, not the

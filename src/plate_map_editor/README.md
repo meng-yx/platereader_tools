@@ -118,7 +118,7 @@ text is what must go back in for formulas to keep living. The JS is built by
 Python functions returning source strings (`sync_js`, `before_change_js`,
 `begin_edit_js`, `cells_js`).
 
-Three invariants in that loop that are easy to break:
+Four invariants in that loop that are easy to break:
 
 - **Never push `data` back into Handsontable after an ordinary edit** — it counts
   as `loadData` and wipes the undo stack. `same_grid()` compares what the client
@@ -127,6 +127,12 @@ Three invariants in that loop that are easy to break:
 - A grid push can arrive **before HyperFormula has recalculated**, so the value
   slot may still hold formula text. `mutate` reads that as "not computed yet",
   keeps the old number, and waits for the `afterFormulasValuesUpdate` hook.
+- When the server *does* replace `data` (Fill, Clear, another view or group),
+  that hook fires **during** the swap and only ever sees formula text.
+  `after_update_data_js` therefore sends the grid a second time once it has
+  settled, flagged `recalc`; without it the wells downstream of a Fill are saved
+  with their old concentrations. It also drops the undo stack, because undoing
+  across the swap breaks the formula engine.
 - <kbd>Delete</kbd> clears `conc` and `formula` but **keeps** `comp`. Handsontable's
   undo only knows the numbers; wiping the assignment would make Ctrl+Z hand the
   wells to whichever component happens to be active.
@@ -142,7 +148,8 @@ which returns the number of wells it had to give up (nonzero only when a move
 lands on a well already holding a component of the target group).
 
 In the UI, `fill_form` is the only writer of the five form fields, and it follows
-`store-active`. It also owns the Update button's `disabled` and `style`, so the
+`store-active`. A new or opened map blanks it (`active` is None, or carries
+`new_map`), so one map's stock never follows into the next. It also owns the Update button's `disabled` and `style`, so the
 button and the form can never disagree about whether something is selected.
 `disabled` is what blocks the click; the style only says so.
 

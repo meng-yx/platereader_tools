@@ -149,6 +149,34 @@ def sync_plain_js(view: str) -> str:
     return "function() {" + (_PUSH % view) + "}"
 
 
+def after_update_data_js(view: str) -> str:
+    """The server has just replaced the grid's data (a Fill, a Clear, a view switch).
+
+    Two things need doing that Handsontable does not do by itself:
+
+    * Drop the undo stack. It describes cells of the data that was replaced, and
+      undoing across the swap also rolls the swap back inside HyperFormula,
+      which leaves every formula on show as raw text.
+    * Send the recalculated numbers back. HyperFormula reports them *during* the
+      swap, when getData() still returns formula text, and `mutate` rightly
+      ignores that as "not computed yet" - so without a second push, wells
+      downstream of the change would keep, and save, their old concentrations.
+      Hence the timeout: by then getData() is the computed grid.
+    """
+    push = ""
+    if view == "conc":
+        push = (
+            "  const hot = this;"
+            "  setTimeout(function() {"
+            "    if (hot.isDestroyed) { return; }"
+            "    window.dash_clientside.set_props('store-grid', {data: {"
+            "      view: 'conc', rows: hot.getData(), source: hot.getSourceData(),"
+            "      recalc: true, n: Date.now()}});"
+            "  }, 0);"
+        )
+    return "function() {  if (this.clearUndo) { this.clearUndo(); }" + push + "}"
+
+
 # Mirrors model.swap_refs: what the user types is in plate wells (row letter,
 # column number); what the engine evaluates is in spreadsheet cells (column
 # letter, row number). Only edits are translated - autofill, undo and paste all
@@ -192,7 +220,12 @@ def before_change_js(view: str) -> str:
 
 
 def begin_edit_js(view: str) -> str:
-    """...and back again, so reopening a cell shows the wells that were typed."""
+    """...and back again, so reopening a cell shows the wells that were typed.
+
+    Only when the editor opened *on the formula* (double click, F2, Enter).
+    Typing over a cell opens it empty, and putting the formula back then would
+    append the keystrokes to it: `50` over `=A2/2` became `=A2/250`.
+    """
     if view != "conc":
         return "function() { return; }"
     return (
@@ -201,7 +234,8 @@ def begin_edit_js(view: str) -> str:
         "  var editor = this.getActiveEditor();"
         "  if (!editor) { return; }"
         "  var src = this.getSourceDataAtCell(row, col);"
-        "  if (typeof src === 'string' && src.charAt(0) === '=') {"
+        "  if (typeof src === 'string' && src.charAt(0) === '='"
+        "      && editor.getValue() === src) {"
         "    editor.setValue(pmSwap(src));"
         "  }"
         "}"
@@ -374,6 +408,7 @@ def layout() -> html.Div:
                         afterUndo=sync_plain_js("conc"),
                         afterRedo=sync_plain_js("conc"),
                         afterFormulasValuesUpdate=sync_plain_js("conc"),
+                        afterUpdateData=after_update_data_js("conc"),
                         beforeChange=before_change_js("conc"),
                         afterBeginEditing=begin_edit_js("conc"),
                         afterSelectionEnd=SELECT_JS,
@@ -613,6 +648,8 @@ def mutate(grid, _add, _update, _example, _new, _del, _stock, _apply, _label, _c
                    f"'{group}' first, then type.")
         elif broken:
             msg = f"{broken} formula(s) did not evaluate - the cell shows the error."
+        elif grid.get("recalc"):
+            msg = dash.no_update             # keep what the Fill or Clear just said
 
     # ---- add a component --------------------------------------------------- #
     elif trig == "add-btn":
@@ -772,6 +809,7 @@ def mutate(grid, _add, _update, _example, _new, _del, _stock, _apply, _label, _c
     Output("hot", "afterUndo"),
     Output("hot", "afterRedo"),
     Output("hot", "afterFormulasValuesUpdate"),
+    Output("hot", "afterUpdateData"),
     Output("hot", "beforeChange"),
     Output("hot", "afterBeginEditing"),
     Output("tree", "children"),
@@ -923,7 +961,8 @@ def render(state, active, view, grid):
             list(model.ROW_LABELS[:rows]), [str(i + 1) for i in range(cols)],
             box, col_w, row_h,
             sync_js(key), sync_plain_js(key), sync_plain_js(key),
-            sync_plain_js(key), before_change_js(key), begin_edit_js(key),
+            sync_plain_js(key), after_update_data_js(key),
+            before_change_js(key), begin_edit_js(key),
             tree, datalist, legend, title,
             {"display": "none" if key == "treatment" else "flex", "gap": 8},
             {"display": "flex" if key == "treatment" else "none", "gap": 8},
@@ -952,8 +991,13 @@ def fill_form(active, state):
     selected = model.find_component(state, (active or {}).get("group"),
                                     (active or {}).get("name")) if state else None
     if selected is None:
+        off = (True, {**BTN_OFF, "flex": 1})
+        if active is None or active.get("new_map"):
+            # another map: what the form holds belongs to the last one, and
+            # Add would carry its stock concentration over unnoticed
+            return ("",) * 5 + off
         # keep whatever was typed; only the button changes
-        return (dash.no_update,) * 5 + (True, {**BTN_OFF, "flex": 1})
+        return (dash.no_update,) * 5 + off
     return (selected["group"], selected["name"], selected.get("unit") or "",
             selected.get("stock"), selected.get("stock_unit") or "",
             False, {**BTN, "flex": 1})
@@ -1017,7 +1061,8 @@ def open_map(_open_clicks, upload, current_path):
         path, opened = None, "the dropped file"
 
     first = model.groups(state)
-    return (state, {"group": first[0] if first else None, "name": None},
+    return (state, {"group": first[0] if first else None, "name": None,
+                    "new_map": True},            # tells fill_form to start blank
             state["rows"] * state["cols"], f"Opened {opened}.", path)
 
 
